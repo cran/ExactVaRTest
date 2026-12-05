@@ -3,34 +3,43 @@
 
 # ExactVaRTest
 
-Fast exact finite-sample back-testing for Value-at-Risk (VaR) models in
+Fast exact finite-sample backtesting for Value-at-Risk (VaR) models in
 R.
 
 <!-- badges: start -->
+
 <!-- badges: end -->
 
-**ExactVaRTest** provides fast dynamic-programming algorithms in
-C++/Rcpp (with pure R fallbacks) for the exact finite-sample
-distributions and p-values of Christoffersen (1998) independence (IND)
-and conditional-coverage (CC) VaR backtests. For completeness, it also
-provides the exact unconditional-coverage (UC) test following Kupiec
-(1995) via a closed-form binomial enumeration.
+**ExactVaRTest** computes exact finite-sample distributions and p-values
+for Christoffersen’s (1998) independence (IND) and conditional coverage
+(CC) tests. The IND p-value is conditional on the observed number of
+exceptions, and the CC p-value is conditional on whether the first
+observation is an exception. The package also provides Kupiec’s (1995)
+unconditional coverage (UC) test using the binomial distribution for the
+full sample.
 
-In particular, it corrects the severe size distortions from which the
-usual asymptotic $\chi^2$ approximation suffers in small samples and
-under extreme coverage rates.
+These exact p-values are particularly useful in small samples or at very
+low exception rates, where the usual asymptotic $\chi^2$ approximation
+can lead to size distortions.
 
-- `backtest_lr()` returns the LR statistic, its exact p‑value, and a
-  reject / fail‑to‑reject decision for one chosen test type (UC, IND, or
-  CC).
+- `backtest_lr()` returns the likelihood-ratio statistic, exact p-value,
+  and test decision for one selected test (UC, IND, or CC).
 
-- `backtest_all()` runs the UC, IND, and CC tests jointly and returns
-  summaries for all three statistics.
+- `backtest_all()` returns separate results for UC, IND, and CC in one
+  call.
 
 ## Installation
 
-You can install the development version of ExactVaRTest from
-[GitHub](https://github.com/) with:
+### CRAN
+
+``` r
+install.packages("ExactVaRTest")
+```
+
+CRAN page: (<https://CRAN.R-project.org/package=ExactVaRTest>) DOI:
+10.32614/CRAN.package.ExactVaRTest
+
+### GitHub (development)
 
 ``` r
 # install.packages("pak")
@@ -39,57 +48,49 @@ pak::pak("YujianCHEN219/ExactVaRTest")
 
 ## Example
 
+This example uses ExactVaRTest 0.2.0.
+
 ``` r
 library(ExactVaRTest)
 
-set.seed(42)
-x <- rbinom(300, 1, 0.03)          # synthetic 0/1 exception series
+alpha <- 0.01  # Target exception rate for one-day 99% VaR
 
-bt <- backtest_lr(x, alpha = 0.05, type = "cc")  # exact LR_cc back-test
+# Simulate 250 trading days (1 = VaR exception, 0 = no exception).
+set.seed(42)
+x <- rbinom(250, size = 1, prob = alpha)
+
+# Test conditional coverage.
+bt <- backtest_lr(x, alpha = alpha, type = "cc")
 print(bt)
-#> Exact finite-sample back-test
-#> --------------------------------
-#> Test           : Conditional coverage (LR_cc)
-#> Sample size    : 300
-#> Model alpha    : 0.0500
-#> Signif. level  : 0.0500
-#> LR statistic   : 5.8882
-#> Exact p-value  : 0.0442
-#> Decision       : REJECT null at 5.00% level
+#> Exact finite-sample backtest, n = 250 and model alpha = 0.01
+#> Conditional coverage (given first observation = 0)
+#>   LR = 1.172, p = 0.407
+#>   Decision at 0.05 = fail to reject
 ```
 
 ## Main features
 
-- Exact finite‑sample distributions and p‑values for LR_ind and LR_cc at
-  any sample size *n*; for *n* ≤ 2000 the computation finishes in
-  milliseconds to a few seconds.
+- Backtests on a single VaR exception series typically run in seconds or
+  less.
 
-- C++ implementation via `Rcpp`, with automatic fallback to a pure‑R
-  reference engine.
+- C++ enumeration of transition tables via `Rcpp`, with an automatic R
+  fallback.
 
-- Minimal dependencies (`Rcpp`, `stats`); works on macOS, Linux, and
+- Uses `Rcpp`, `gmp`, and `Rmpfr` and works on macOS, Linux, and
   Windows.
-
-## Extensions
-
-Freely extends to *CoVaR backtesting*: pass the institution’s hit
-sequence on system‑VaR‑breach days into `backtest_lr()` for exact UC/IND
-p‑values; for short windows or extreme tails, one option is to treat the
-systemic‑breach count as random and apply the mixture‑tail test to
-maintain correct size. (see vignettes and \[Francq & Zakoïan 2025\]).
 
 ## Suggested readings
 
 1.  Christoffersen, P. F. (1998). *Evaluating interval forecasts.*
     International economic review, 841-862.
 
-2.  Mehta, C. R., Patel, N. R., & Gray, R. (1985). *Computing an exact
+2.  Kupiec, P. H. (1995). *Techniques for verifying the accuracy of risk
+    measurement models.* The Journal of Derivatives, 3(2), 73–84.
+
+3.  Mehta, C. R., Patel, N. R., & Gray, R. (1985). *Computing an exact
     confidence interval for the common odds ratio in several 2× 2
     contingency tables.* Journal of the American Statistical
     Association, 80(392), 969-973.
-
-3.  Francq, C., & Zakoïan, J. M. (2025). Inference on dynamic systemic
-    risk measures. Journal of Econometrics, 247, 105936.
 
 ## Acknowledgements
 
