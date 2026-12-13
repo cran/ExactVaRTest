@@ -29,11 +29,15 @@ support_scores <- function(type, ctx, m, h, tab) {
   j <- Rmpfr::mpfr(seq_len(ctx$n), 128L)
   xx <- c(Rmpfr::mpfr(0L, 128L), j * log(j))
   a <- Rmpfr::mpfr(ctx$a, 128L)
-  out <- as.numeric(log_scores(type, xx, log(a), log1p(-a), m, h, tab))
-  small <- which(out <= ctx$error)
-  if (length(small)) {
-    ratio <- exact_ratio(type, ctx, m, h[small], tab[small, , drop = FALSE])
-    out[small] <- as.numeric(wide_lr(ratio))
+  score <- log_scores(type, xx, log(a), log1p(-a), m, h, tab)
+  # The same operation count and magnitude bound as the binary64 screen,
+  # scaled from 53 to 128 bits with an extra factor of two for rounding.
+  radius <- ctx$error * 2^-74
+  out <- as.numeric(score - radius)
+  unresolved <- which(out != as.numeric(score + radius))
+  if (length(unresolved)) {
+    ratio <- exact_ratio(type, ctx, m, h[unresolved], tab[unresolved, , drop = FALSE])
+    out[unresolved] <- rounded_lr(ratio)
   }
   out
 }
@@ -48,13 +52,15 @@ group_support <- function(type, ctx, m, h, tab, scores) {
     pos <- seq.int(starts[block], ends[block])
     i <- ord[pos]
     q <- exact_ratio(type, ctx, m, h[i], tab[i, , drop = FALSE])
-    keys <- as.character(q)
-    first <- which(!duplicated(keys))
-    rank <- rational_order(q[first])
-    members <- match(keys, keys[first[rank]])
-    permutation <- order(members)
-    ord[pos] <- i[permutation]
-    grp[pos] <- pos[members[permutation]]
+    if (all(q == q[1L])) {
+      grp[pos] <- pos[1L]
+    } else {
+      permutation <- rational_order(q)
+      ordered_q <- q[permutation]
+      ord[pos] <- i[permutation]
+      distinct <- c(TRUE, ordered_q[-1L] != ordered_q[-length(ordered_q)])
+      grp[pos] <- pos[cumsum(distinct)]
+    }
   }
   list(order = ord, end = which(!duplicated(grp, fromLast = TRUE)))
 }
@@ -62,21 +68,17 @@ group_support <- function(type, ctx, m, h, tab, scores) {
 # The denominator is common to all path weights. Accumulate in integers
 # before converting each atom to double, including its logarithm.
 atom_values <- function(num, den) {
-  p <- prob_fraction(num, den)
-  den_mp <- Rmpfr::mpfr(den, 128L)
-  logp <- as.numeric(log(Rmpfr::mpfr(num, 128L) / den_mp))
-  near <- which(2L * num > den)
-  if (length(near)) {
-    logp[near] <- as.numeric(log1p(-Rmpfr::mpfr(den - num[near], 128L) / den_mp))
-    logp[num == den] <- 0
-  }
-  list(prob = p, log_prob = logp)
+  list(prob = prob_fraction(num, den), log_prob = log_probabilities(num, den))
 }
 
 exact_distribution <- function(type, n, alpha, k = NULL, first = NULL, engine = "auto",
                                aggregate_uc = FALSE) {
   if ((type != "uc" && n == 1L) || (type == "ind" && k %in% c(0L, n)))
     return(list(LR = 0, prob = 1, log_prob = 0))
+  # A full fixed-first grid has 1 + n*(n-1)/2 terminal rows before LR
+  # aggregation. Check R's matrix-row limit before allocating the frontier.
+  if (type == "cc" && 1 + as.double(n)*(n-1L)/2 > .Machine$integer.max)
+    stop("Too many terminal states for an R matrix.")
   ctx <- score_context(n, if (type == "ind") 0.5 else alpha)
   if (type == "uc") {
     h <- 0:n
@@ -85,29 +87,55 @@ exact_distribution <- function(type, n, alpha, k = NULL, first = NULL, engine = 
     paths <- gmp::chooseZ(n, h)
   } else {
     m <- n - 1L
-    tab <- if (type == "ind") run_tables(n, k, 0:1, engine) else
-      run_tables(n, first + 0:m, first, engine)
+    state <- if (type == "ind") dp_tables(n, k, 0:1, engine) else
+      dp_tables(n, first + 0:m, first, engine)
+    tab <- state$tab
     h <- tab[, 2L] + tab[, 4L]
-    paths <- path_counts(tab, n)
+    paths <- state$paths
   }
   scores <- support_scores(type, ctx, m, h, tab)
+  aggregate <- type != "uc" || aggregate_uc
+  group <- if (aggregate) group_support(type, ctx, m, h, tab, scores) else
+    list(order = seq_along(h), end = seq_along(h))
   if (type == "ind") {
-    den <- gmp::chooseZ(n, k)
-    num <- paths
+    den <- sum(paths)
+    running <- cumsum(paths[group$order])[group$end]
+    mass <- atom_values(diff(c(gmp::as.bigz(0L), running)), den)
   } else {
-    d <- gmp::denominator(ctx$a)
-    a <- gmp::numerator(ctx$a)
-    den <- d^m
-    j <- 0:m
-    weights <- a^j * (d - a)^(m - j)
-    num <- paths * weights[h + 1L]
+    mass <- bernoulli_atoms(ctx$a, m, h, paths, group)
   }
-  if (type != "uc" || aggregate_uc) {
-    group <- group_support(type, ctx, m, h, tab, scores)
-    running <- cumsum(num[group$order])[group$end]
-    num <- diff(c(gmp::as.bigz(0L), running))
-    scores <- scores[group$order[group$end]]
+  c(list(LR = scores[group$order[group$end]]), mass)
+}
+
+# Order before weighting so that a large common denominator never has
+# to be repeated for the whole grid. A group can span any number of chunks.
+bernoulli_atoms <- function(a, m, h, paths, group,
+                            size = mass_chunk_size(gmp::denominator(a), m)) {
+  d <- gmp::denominator(a)
+  u <- gmp::numerator(a)
+  force(size)
+  den <- d^m
+  prob <- log_prob <- numeric(length(group$end))
+  total <- previous <- gmp::as.bigz(0L)
+  for (start in seq(1, length(h), by = size)) {
+    last <- min(start + size - 1, length(h))
+    i <- group$order[seq(start, last)]
+    j <- unique(h[i])
+    weights <- u^j * (d - u)^(m - j)
+    running <- total + cumsum(paths[i] * weights[match(h[i], j)])
+    total <- running[length(running)]
+    low <- findInterval(start - 1, group$end) + 1L
+    high <- findInterval(last, group$end)
+    if (low <= high) {
+      at <- seq.int(low, high)
+      ends <- running[group$end[at] - start + 1]
+      nums <- diff(c(previous, ends))
+      mass <- atom_values(nums, den)
+      prob[at] <- mass$prob
+      log_prob[at] <- mass$log_prob
+      previous <- ends[length(ends)]
+    }
   }
-  if (sum(num) != den) stop("Internal error: exact path weights do not sum to one.")
-  c(list(LR = scores), atom_values(num, den))
+  if (total != den) stop("Internal error: exact path weights do not sum to one.")
+  list(prob = prob, log_prob = log_prob)
 }

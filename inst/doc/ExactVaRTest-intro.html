@@ -502,31 +502,19 @@ the finite-sample reference laws above in place of asymptotic
 calibration.</p>
 <div id="how-paths-contribute-to-the-right-tail" class="section level2">
 <h2>How paths contribute to the right tail</h2>
-<p>For given endpoints and hit count
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>K</mi><annotation encoding="application/x-tex">K</annotation></semantics></math>,
-let
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>r</mi><annotation encoding="application/x-tex">r</annotation></semantics></math>
-be the number of runs of ones and
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>z</mi><annotation encoding="application/x-tex">z</annotation></semantics></math>
-the number of runs of zeros. The endpoints give
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>z</mi><mo>=</mo><mi>r</mi><mo>+</mo><mn>1</mn><mo>−</mo><msub><mi>I</mi><mn>1</mn></msub><mo>−</mo><msub><mi>I</mi><mi>n</mi></msub></mrow><annotation encoding="application/x-tex">z=r+1-I_1-I_n</annotation></semantics></math>.
-Distributing
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>K</mi><annotation encoding="application/x-tex">K</annotation></semantics></math>
-hits among the
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>r</mi><annotation encoding="application/x-tex">r</annotation></semantics></math>
-positive run lengths and
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>−</mo><mi>K</mi></mrow><annotation encoding="application/x-tex">n-K</annotation></semantics></math>
-misses among the
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>z</mi><annotation encoding="application/x-tex">z</annotation></semantics></math>
-positive run lengths gives
-<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mo>=</mo><mi>C</mi><mo stretchy="false" form="prefix">(</mo><mi>K</mi><mo>,</mo><mi>r</mi><mo stretchy="false" form="postfix">)</mo><mspace width="0.167em"></mspace><mi>C</mi><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo>−</mo><mi>K</mi><mo>,</mo><mi>z</mi><mo stretchy="false" form="postfix">)</mo><mo>,</mo><mspace width="2.0em"></mspace><mi>C</mi><mo stretchy="false" form="prefix">(</mo><mi>v</mi><mo>,</mo><mi>j</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mrow><mo stretchy="true" form="prefix">(</mo><mfrac linethickness="0"><mrow><mi>v</mi><mo>−</mo><mn>1</mn></mrow><mrow><mi>j</mi><mo>−</mo><mn>1</mn></mrow></mfrac><mo stretchy="true" form="postfix">)</mo></mrow><mspace width="1.0em"></mspace><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>≤</mo><mi>j</mi><mo>≤</mo><mi>v</mi><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow><annotation encoding="application/x-tex">
-N= C(K,r)\, C(n-K,z),\qquad C(v,j)=\binom{v-1}{j-1}\quad(1\leq j\leq v).
-</annotation></semantics></math> The empty composition has
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mo stretchy="false" form="prefix">(</mo><mn>0</mn><mo>,</mo><mn>0</mn><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">C(0,0)=1</annotation></semantics></math>,
-and impossible compositions have count zero. The package uses these
-integer multiplicities to weight each transition table. IND weights a
-table by its share of the permutations. CC multiplies its multiplicity
+<p>Starting at the observed first bit for CC, or at each admissible
+first bit for IND, the forward dynamic program appends zero or one at
+each step. It merges histories with the same last bit, total hit count,
+and number of 0-to-1 transitions. These values and the first bit
+determine the four transition counts. Each terminal state carries the
+exact integer number of paths reaching it. IND divides its multiplicity
+by the total number of admissible paths. CC multiplies its multiplicity
 by the probability of one corresponding suffix.</p>
+<p>For a sample CC tail, bounds can certify an entire suffix hit-count
+group. A one-dimensional forward recursion supplies the full
+multiplicity of included groups. The other groups are resolved with the
+transition-state recursion. Both the C++ and the R engine propagate
+integer counts.</p>
 <p>The sample tests sum the mass of all outcomes with <span class="math inline">$LR\ge LR_{\rm obs}$</span>. Comparisons too close
 to resolve with a numerical error bound are settled using the underlying
 rational likelihood ratios. The decision uses the exact mass and the
@@ -1255,15 +1243,23 @@ The dotted line marks 5%.
 <h1>Computation time and memory</h1>
 <p>A sample backtest sums the relevant tail. A full distribution also
 stores the support and individual masses. These measurements used the
-default enumerator on macOS arm64 with R 4.6.1 and model rate 5%. Each
-row summarizes three fresh R processes. Time is the median function-call
-time. Memory is the highest peak resident size of the whole process,
-including R and its dependencies.</p>
+forward DP engine on macOS arm64 with R 4.6.1. Each row summarizes three
+fresh R processes. Time is the median function-call time. Memory is the
+highest peak resident size of the whole process, including R and its
+dependencies.</p>
 <table>
+<colgroup>
+<col width="16%" />
+<col width="16%" />
+<col width="22%" />
+<col width="22%" />
+<col width="22%" />
+</colgroup>
 <thead>
 <tr class="header">
 <th>Call</th>
 <th>Sample or conditioning values</th>
+<th align="right">Model exception rate</th>
 <th align="right">Seconds</th>
 <th align="right">Peak MiB</th>
 </tr>
@@ -1274,37 +1270,40 @@ including R and its dependencies.</p>
 <td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>=</mo><mn>300</mn></mrow><annotation encoding="application/x-tex">n=300</annotation></semantics></math>,
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi><mo>=</mo><mn>7</mn></mrow><annotation encoding="application/x-tex">K=7</annotation></semantics></math>,
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>I</mi><mn>1</mn></msub><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">I_1=0</annotation></semantics></math></td>
-<td align="right">0.124</td>
-<td align="right">93</td>
+<td align="right">5%</td>
+<td align="right">0.122</td>
+<td align="right">89.2</td>
 </tr>
 <tr class="even">
 <td><code>lr_cc_dist()</code></td>
-<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>=</mo><mn>300</mn></mrow><annotation encoding="application/x-tex">n=300</annotation></semantics></math>,
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>=</mo><mn>250</mn></mrow><annotation encoding="application/x-tex">n=250</annotation></semantics></math>,
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>I</mi><mn>1</mn></msub><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">I_1=0</annotation></semantics></math></td>
-<td align="right">5.501</td>
-<td align="right">1,564</td>
+<td align="right">1%</td>
+<td align="right">3.513</td>
+<td align="right">1126.7</td>
 </tr>
 <tr class="odd">
 <td><code>backtest_all()</code></td>
 <td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>=</mo><mn>1500</mn></mrow><annotation encoding="application/x-tex">n=1500</annotation></semantics></math>,
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi><mo>=</mo><mn>750</mn></mrow><annotation encoding="application/x-tex">K=750</annotation></semantics></math>,
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>I</mi><mn>1</mn></msub><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">I_1=0</annotation></semantics></math></td>
-<td align="right">5.626</td>
-<td align="right">337</td>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi><mo>=</mo><mn>750</mn></mrow><annotation encoding="application/x-tex">K=750</annotation></semantics></math></td>
+<td align="right">5%</td>
+<td align="right">16.553</td>
+<td align="right">1290.0</td>
 </tr>
 <tr class="even">
 <td><code>lr_ind_dist()</code></td>
 <td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>=</mo><mn>1500</mn></mrow><annotation encoding="application/x-tex">n=1500</annotation></semantics></math>,
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi><mo>=</mo><mn>750</mn></mrow><annotation encoding="application/x-tex">K=750</annotation></semantics></math></td>
-<td align="right">3.421</td>
-<td align="right">181</td>
+<td align="right"></td>
+<td align="right">8.758</td>
+<td align="right">392.5</td>
 </tr>
 </tbody>
 </table>
 <p>Runtime and memory depend on the requested output, sample
-characteristics, model rate and platform. The package enumerates
-transition tables in C++ or R. Both paths use the same integer and
-multiple-precision arithmetic.</p>
+characteristics, model rate and platform. Dense hit sequences can
+require substantially more time and memory. The conditional IND
+distribution depends only on the sample length and exception count.</p>
 </div>
 <div id="references" class="section level1">
 <h1>References</h1>

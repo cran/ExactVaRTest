@@ -18,6 +18,23 @@ test_that("conditional low-level calls require named calibration information", {
   expect_error(backtest_all(1, prune_threshold = -1), "prune_threshold")
 })
 
+test_that("IND and CC validate the engine even when the tail is known", {
+  for (cut in c(-1, 0, Inf)) {
+    expect_error(pval_lr_ind(cut, 12, k = 3, engine = "invalid"), "cpp")
+    expect_error(pval_lr_cc(cut, 12, first = 0, engine = "invalid"), "cpp")
+  }
+  for (k in c(0, 12)) {
+    expect_error(pval_lr_ind(1, 12, k = k, log.p = TRUE, engine = "invalid"), "cpp")
+  }
+  expect_error(pval_lr_cc(1, 1, first = 1, log.p = TRUE, engine = "invalid"), "cpp")
+  expect_error(pval_lr_cc(1e4, 12, first = 0, engine = "invalid"), "cpp")
+
+  for (engine in c("auto", "cpp", "R")) {
+    expect_identical(pval_lr_ind(0, 12, k = 3, engine = engine), 1)
+    expect_identical(pval_lr_cc(Inf, 12, first = 0, log.p = TRUE, engine = engine), -Inf)
+  }
+})
+
 test_that("pruning is retired without silently changing old positional arguments", {
   expected <- backtest_all(c(0, 1, 0), .5)
   expect_warning(old <- backtest_all(c(0, 1, 0), .5, .05, .3), "ignored")
@@ -75,7 +92,7 @@ test_that("underflow, true zero, and a rounded decision boundary are distinguish
 })
 
 test_that("unavailable transition calibrations keep UC and give no decision", {
-  local_mocked_bindings(run_tables_cpp = function(...) matrix(integer(), 0L, 7L))
+  local_mocked_bindings(prefix_states_cpp = function(...) list(count = character()))
   x <- rep(0:1, 7L)
   expect_warning(one <- backtest_lr(x, .25, "ind"), "calibration unavailable")
   expect_identical(one$status, "unavailable")
@@ -91,8 +108,8 @@ test_that("unavailable transition calibrations keep UC and give no decision", {
 
 test_that("the length-1500 all-hit endpoint is represented by full counts", {
   for (engine in c("cpp", "R")) {
-    tab <- run_tables(1500L, 1500L, 1L, engine)
-    expect_equal(as.integer(tab), c(0L, 0L, 0L, 1499L, 1500L, 1L, 0L))
+    tab <- dp_tables(1500L, 1500L, 1L, engine)$tab
+    expect_equal(as.integer(tab), c(0L, 0L, 0L, 1499L))
   }
   x <- rep(1L, 1500L)
   expect_identical(backtest_lr(x, .99, "ind")$pval, 1)

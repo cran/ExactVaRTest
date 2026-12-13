@@ -1,3 +1,12 @@
+# ExactVaRTest 0.3.0
+
+* `pval_lr_ind()` and `pval_lr_cc()` now validate `engine` even when the tail probability can be returned without running either engine.
+* Backtests temporarily widen restrictive MPFR exponent limits and restore the caller's settings. LR statistics and log probabilities use adaptive precision when rounding to double precision is ambiguous.
+* The independence and conditional coverage tests count ordered paths by forward dynamic programming in C++ or R. At each observation, the algorithm extends reachable paths and combines states using exact integer counts.
+* For conditional coverage, likelihood bounds identify whole groups of paths inside or outside the right tail. A one-dimensional recursion counts groups included in full. These optimizations preserve the exact tail probability.
+* The conditioning rules, inclusion of ties, rejection rule and public interfaces introduced or retained in 0.2.0 continue to apply.
+* Likelihood statistics and log probabilities remain finite when intermediate integers exceed the default MPFR exponent range or their bit lengths exceed the R integer range. Probability rounding also handles these wide integers. For a uniquely maximal all-rare path, a likelihood bound gives the exact tail directly.
+
 # ExactVaRTest 0.2.0
 
 * The independence test (IND) uses Christoffersen's transition statistic and conditions on the observed number of exceptions. Its finite-sample p-value is valid under an IID Bernoulli null with an unknown common rate.

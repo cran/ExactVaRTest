@@ -13,8 +13,8 @@
 #' @param ... Unused. Supply conditioning and engine arguments by name.
 #' @param k Observed total number of hits, required for IND.
 #' @param first Observed first hit, required for CC.
-#' @param engine Transition-table enumerator. Choose automatic selection,
-#'   compiled C++, or R. Both enumerators share the same exact arithmetic.
+#' @param engine Forward dynamic programming engine. Choose automatic selection,
+#'   compiled C++, or R. Both engines count paths with exact integers.
 #' @return UC and IND return LR, prob and log_prob. CC returns these fields
 #'   suffixed with _cc and _uc. A positive mass below the double range can
 #'   be recovered on the log scale. Distinct LR values can display identically
@@ -38,7 +38,7 @@
 lr_uc_dist <- function(n, alpha = 0.05) {
   n <- check_size(n)
   check_alpha(alpha)
-  exact_distribution("uc", n, alpha)
+  with_working_range(exact_distribution("uc", n, alpha))
 }
 
 #' @rdname lr_uc_dist
@@ -50,7 +50,8 @@ lr_ind_dist <- function(n, alpha = 0.05, prune_threshold = 0, ..., k = NULL,
   check_alpha(alpha)
   check_prune(prune_threshold)
   check_condition("ind", n, k, NULL)
-  exact_distribution("ind", n, alpha, k = k, engine = match.arg(engine))
+  engine <- match.arg(engine)
+  with_working_range(exact_distribution("ind", n, alpha, k = k, engine = engine))
 }
 
 #' @rdname lr_uc_dist
@@ -62,16 +63,22 @@ lr_cc_dist <- function(n, alpha = 0.05, prune_threshold = 0, ..., first = NULL,
   check_alpha(alpha)
   check_prune(prune_threshold)
   check_condition("cc", n, NULL, first)
-  cc <- exact_distribution("cc", n, alpha, first = first, engine = match.arg(engine))
-  uc <- exact_distribution("uc", n, alpha, aggregate_uc = TRUE)
-  list(LR_cc = cc$LR, prob_cc = cc$prob, LR_uc = uc$LR, prob_uc = uc$prob,
-       log_prob_cc = cc$log_prob, log_prob_uc = uc$log_prob)
+  engine <- match.arg(engine)
+  with_working_range({
+    cc <- exact_distribution("cc", n, alpha, first = first, engine = engine)
+    uc <- exact_distribution("uc", n, alpha, aggregate_uc = TRUE)
+    list(LR_cc = cc$LR, prob_cc = cc$prob, LR_uc = uc$LR, prob_uc = uc$prob,
+         log_prob_cc = cc$log_prob, log_prob_uc = uc$log_prob)
+  })
 }
 
 observed_stat <- function(x, alpha, type) {
   s <- sample_counts(x)
   check_alpha(alpha)
-  as.numeric(wide_lr(observed_ratio(s, alpha, type)))
+  with_working_range({
+    lp <- sample_endpoint(s, alpha, type)
+    if (is.null(lp)) rounded_lr(observed_ratio(s, alpha, type)) else -2 * lp
+  })
 }
 
 #' Kupiec and Christoffersen likelihood-ratio statistics
@@ -105,9 +112,15 @@ literal_tail <- function(type, lr_obs, n, alpha, k, first, log.p, engine) {
   if (lr_obs <= 0) return(if (log.p) 0 else 1)
   if (lr_obs == Inf || (type != "uc" && n == 1L) ||
       (type == "ind" && k %in% c(0L, n))) return(if (log.p) -Inf else 0)
-  ctx <- score_context(n, if (type == "ind") 0.5 else alpha)
-  q <- tail_mass(type, ctx, k, first, NULL, lr_obs, engine)
-  if (log.p) log_mass(q) else prob_double(q)
+  with_working_range({
+    lp <- if (type != "ind")
+      endpoint_log_mass(n - as.integer(type == "cc"), alpha, cutoff = lr_obs)
+    if (is.null(lp)) {
+      ctx <- score_context(n, if (type == "ind") 0.5 else alpha)
+      q <- tail_mass(type, ctx, k, first, NULL, lr_obs, engine)
+      if (log.p) log_mass(q) else prob_double(q)
+    } else if (log.p) lp else 0
+  })
 }
 
 #' Inclusive right-tail probability at a numerical LR cutoff
@@ -134,7 +147,8 @@ pval_lr_ind <- function(lr_obs, n, alpha = 0.05, prune_threshold = 0, ..., k = N
                         log.p = FALSE, engine = c("auto", "cpp", "R")) {
   if (...length()) stop("Supply k, log.p and engine by name.")
   check_prune(prune_threshold)
-  literal_tail("ind", lr_obs, n, alpha, k, NULL, log.p, match.arg(engine))
+  engine <- match.arg(engine)
+  literal_tail("ind", lr_obs, n, alpha, k, NULL, log.p, engine)
 }
 
 #' @rdname pval_lr_uc
@@ -143,7 +157,8 @@ pval_lr_cc <- function(lr_obs, n, alpha = 0.05, prune_threshold = 0, ..., first 
                        log.p = FALSE, engine = c("auto", "cpp", "R")) {
   if (...length()) stop("Supply first, log.p and engine by name.")
   check_prune(prune_threshold)
-  literal_tail("cc", lr_obs, n, alpha, NULL, first, log.p, match.arg(engine))
+  engine <- match.arg(engine)
+  literal_tail("cc", lr_obs, n, alpha, NULL, first, log.p, engine)
 }
 
 #' Exact finite-sample VaR backtests
@@ -176,7 +191,7 @@ backtest_lr <- function(x, alpha = 0.05, type = c("uc", "ind", "cc"), sig = 0.05
   check_alpha(alpha)
   check_sig(sig)
   check_prune(prune_threshold)
-  result <- sample_result(s, alpha, type, sig)
+  result <- with_working_range(sample_result(s, alpha, type, sig))
   structure(c(result[c("stat", "pval", "reject")],
               list(type = type, alpha = alpha, sig = sig, n = s$n),
               result[setdiff(names(result), c("stat", "pval", "reject"))],
@@ -190,7 +205,8 @@ backtest_all <- function(x, alpha = 0.05, sig = 0.05, prune_threshold = 0) {
   check_alpha(alpha)
   check_sig(sig)
   check_prune(prune_threshold)
-  tests <- lapply(c("uc", "ind", "cc"), function(type) sample_result(s, alpha, type, sig))
+  tests <- with_working_range(lapply(c("uc", "ind", "cc"),
+    function(type) sample_result(s, alpha, type, sig)))
   names(tests) <- c("uc", "ind", "cc")
   structure(c(tests, list(sig = sig, alpha = alpha), s[c("n", "k", "first")]),
             class = "ExactVaRBacktestAll")
